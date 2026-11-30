@@ -246,15 +246,40 @@ The dashboard's API URL is configured for the deployed Render backend by default
 
 Use separate pending requests to test approval and rejection. Decisions are persisted in Neon PostgreSQL. Email and WhatsApp delivery depends on valid credentials and, for WhatsApp, an active Twilio Sandbox join. Avoid repeatedly testing the live endpoint with real notification recipients unless you intend to send test messages.
 
-## Model evaluation
+## Model evaluation and matching checks
 
-The forecasting module uses a chronological 80/20 date-based train/test split and reports Mean Absolute Error (MAE) in blood units. Run:
+Run the reproducible project evaluation from the repository root:
 
 ~~~bash
-python -m agents.forecast_agent
+python scripts/evaluate_project_metrics.py
 ~~~
 
-The script prints the measured MAE and a sample forecast. Record performance values only after running the evaluation against the dataset you intend to report; this README does not claim a particular accuracy or improvement over a baseline.
+### Forecast error
+
+The Random Forest model was evaluated against a simple 7-day moving-average baseline on the same chronological holdout set.
+
+| Metric | Result |
+|---|---:|
+| Training rows | 3,840 |
+| Test rows | 1,024 |
+| Random Forest MAE | **1.0824 units** |
+| 7-day moving-average baseline MAE | 1.0914 units |
+| MAE improvement over baseline | **0.82%** |
+
+MAE is measured in predicted blood-demand units; lower is better. The model's MAE was modestly lower than the baseline on this evaluation split.
+
+### Supplier over-allocation replay
+
+The evaluation script also compares shared-inventory allocation with a controlled legacy simulation that resets a supplier's available surplus independently for each shortage case.
+
+| Metric across 30 forecasted shortage cases | Reset-surplus simulation | Shared-inventory logic |
+|---|---:|---:|
+| Over-allocated recommendations | 1 | **0** |
+| Over-allocated units | 2 | **0** |
+
+The shared inventory state is decremented after each recommendation, preventing the same projected surplus units from being allocated more than once within the matching run. The reset-surplus column is a controlled simulation, **not a verified historical production count**.
+
+These figures are evaluation results for the repository's synthetic dataset and current benchmark script; they are not clinical performance claims or evidence from live hospital operations.
 
 ## Dashboard screenshot
 
