@@ -1,6 +1,6 @@
 # BloodLink Network
 
-**BloodLink Network is an AI-assisted hospital blood-inventory monitoring and coordination prototype.** It forecasts blood demand, identifies potential shortages, recommends nearby hospitals with projected surplus, and supports simulated transfer-request decisions with email and WhatsApp notifications.
+**BloodLink Network is an AI-assisted hospital blood-inventory forecasting and coordination prototype.** It analyzes synthetic inventory data, forecasts demand, identifies potential shortages, recommends nearby hospitals with projected surplus, and supports a simulated transfer-request review workflow.
 
 <p align="center">
   <a href="https://bloodlink-network-t5darcmvftlnma3pdijun8.streamlit.app/"><strong>Live Dashboard</strong></a> ·
@@ -8,15 +8,15 @@
   <a href="https://bloodlink-network.onrender.com/health"><strong>API Health</strong></a>
 </p>
 
-> **Demo-data and safety notice:** BloodLink uses synthetic hospital inventory data for eight simulated hospitals across Hyderabad, Vijayawada, and Guntur. It does not connect to real hospital systems, process patient data, execute blood transfers, or provide clinically validated recommendations. Transfer requests, approvals, rejections, and notifications are simulated workflow events—not operational hospital instructions.
+> **Demo-data and safety notice:** The prototype uses generated data for eight simulated hospitals across Hyderabad, Vijayawada, and Guntur. It does not connect to real hospital systems or process patient data. Forecasts and transfer recommendations are not clinically validated. Approving a request changes its simulated workflow status only; it does not reserve, dispatch, or transfer blood.
 
-## Overview
+## Project overview
 
-BloodLink brings together demand forecasting, inventory-risk analysis, supplier matching, and a human-reviewed coordination workflow.
+BloodLink combines three main stages:
 
-The forecasting agent uses historical demand, lag features, rolling averages, hospital metadata, and blood-group information to estimate demand and project inventory over a seven-day horizon. The matching agent identifies forecasted shortages, finds hospitals with projected surplus, ranks candidates by distance, and allocates available projected surplus without reusing the same units.
-
-The coordination agent turns recommendations into transfer requests that can be reviewed through the API. Decisions are stored in SQLite. After an approval or rejection is saved, BloodLink attempts to send an email and WhatsApp notification to the configured recipient.
+1. **Forecasting:** A Random Forest regression model uses historical demand and time-series features to forecast demand and estimate inventory over a seven-day horizon.
+2. **Supplier matching:** The matching workflow detects projected shortages, identifies hospitals with projected surplus, ranks potential suppliers by geographic distance, and allocates projected surplus without reusing the same units.
+3. **Coordination:** A coordination agent creates reviewable transfer-request records. A reviewer can approve or reject a pending request through the API. The decision is persisted in Neon PostgreSQL, and the application attempts email and WhatsApp notifications.
 
 ## Workflow
 
@@ -24,71 +24,88 @@ The coordination agent turns recommendations into transfer requests that can be 
 flowchart TD
     A["Synthetic hospital inventory data"] --> B["Data preparation and time-series features"]
     B --> C["Random Forest demand forecasting"]
-    C --> D["Seven-day inventory projection"]
+    C --> D["Seven-day demand and inventory projection"]
     D --> E["Shortage-risk detection"]
     D --> F["Projected supplier surplus"]
     E --> G["Distance-aware supplier matching"]
     F --> G
     G --> H["Transfer recommendations"]
-    H --> I["Coordination agent"]
-    I --> J["Pending transfer requests"]
-    J --> K["Human approval or rejection through API"]
-    K --> L["SQLite decision persistence"]
-    L --> M["Email notification"]
-    L --> N["WhatsApp notification"]
-    H --> O["FastAPI backend"]
-    O --> P["Streamlit dashboard"]
+    H --> I["FastAPI backend"]
+    I --> J["Streamlit dashboard"]
+    H --> K["Coordination agent"]
+    K --> L["Pending simulated transfer requests"]
+    L --> M["Human review through API"]
+    M --> N["Neon PostgreSQL persistence"]
+    N --> O["Email notification attempt"]
+    N --> P["WhatsApp notification attempt"]
 ~~~
 
-## Live Demo
+## Live application
 
 | Component | Link |
 |---|---|
-| Streamlit dashboard | [Open BloodLink](https://bloodlink-network-t5darcmvftlnma3pdijun8.streamlit.app/) |
+| Streamlit dashboard | [Open BloodLink Dashboard](https://bloodlink-network-t5darcmvftlnma3pdijun8.streamlit.app/) |
 | FastAPI service | [Open API](https://bloodlink-network.onrender.com/) |
-| Interactive API docs | [Swagger UI](https://bloodlink-network.onrender.com/docs) |
+| Interactive API documentation | [Swagger UI](https://bloodlink-network.onrender.com/docs) |
 | Health check | [API health](https://bloodlink-network.onrender.com/health) |
 
-The links above refer to the currently deployed application. The coordination, SQLite, email, and WhatsApp work documented below is developed and tested on the `feature/coordination-and-alerts` branch; it should not be assumed to be present in the live deployment until that branch is reviewed, merged, and deployed.
+The API is deployed on Render, the dashboard on Streamlit Community Cloud, and coordination records are stored in Neon PostgreSQL.
 
 ## Features
 
 ### Forecasting and inventory analysis
 
-- Synthetic dataset generator for 90 days of daily inventory activity across 8 simulated hospitals and 8 blood groups.
-- Random Forest regression model for demand forecasting, using chronological train/test splitting.
-- Time-series features including previous-day and previous-week demand, rolling 7-day and 14-day averages, day of week, and hospital metadata.
-- Seven-day demand and projected-inventory calculations.
-- Safety-stock calculations and shortage-risk identification.
+- Generates 90 days of synthetic daily inventory activity for 8 hospitals and 8 blood groups.
+- Trains a Random Forest regression model using a chronological train/test split.
+- Uses historical demand features, including previous-day and previous-week demand, rolling averages, day of week, and hospital metadata.
+- Produces seven-day demand and projected-inventory estimates.
+- Calculates safety stock and identifies potential shortage risk.
 
 ### Supplier matching
 
-- Supplier discovery using projected surplus inventory.
-- Haversine-distance calculation and nearest-supplier ranking, with a 300 km matching limit.
-- Greedy whole-unit transfer allocation that updates remaining projected surplus to avoid allocating the same units more than once.
+- Finds potential suppliers using projected surplus inventory.
+- Calculates geographic distance using the Haversine formula.
+- Ranks nearby suppliers, with a 300 km matching limit.
+- Allocates whole units while updating remaining projected surplus to avoid duplicate allocation.
 
 ### Coordination and notifications
 
-- Coordination agent creates transfer-request records from supplier-matching recommendations.
-- Request lifecycle supports pending review, simulated approval, and rejection.
-- Decision notes and timestamps are stored with each request.
-- SQLite persistence keeps coordination decisions across local API process restarts.
-- Email notifications are attempted after a decision is saved.
-- WhatsApp notifications are attempted after a decision is saved, using the Twilio WhatsApp Sandbox during development.
-- Notification failures are handled separately so an email or WhatsApp delivery issue does not undo a saved decision.
+- Generates simulated transfer requests from matching recommendations.
+- Supports the request statuses `PENDING_APPROVAL`, `APPROVED_SIMULATED`, and `REJECTED`.
+- Stores decision notes and timestamps in Neon PostgreSQL.
+- Prevents an already-decided request from being decided again.
+- Attempts an email summary when new requests are generated.
+- Attempts email and WhatsApp notifications after an approval or rejection is saved.
+- Handles notification failures separately so a delivery issue does not undo a saved decision.
 
-**Important:** The notification messages communicate simulated workflow status only. They do not confirm that blood has been reserved, dispatched, or transferred.
+**Notification and workflow scope:** These are prototype notifications and simulated decisions. They do not indicate that a hospital has accepted a real transfer or that blood has been reserved or moved. WhatsApp development integration uses the Twilio WhatsApp Sandbox.
 
-## Coordination API
+## API endpoints
 
-Run the API and open [Swagger UI](https://bloodlink-network.onrender.com/docs) for the available routes and request schemas. On the coordination-enabled feature branch, the workflow includes:
+Open the deployed [Swagger UI](https://bloodlink-network.onrender.com/docs) to inspect request schemas and try the endpoints.
 
-| Operation | Route | Purpose |
+| Method | Endpoint | Purpose |
 |---|---|---|
-| List transfer requests | `GET /coordination/requests` | Retrieve generated coordination requests and their statuses |
-| Decide a transfer request | `POST /coordination/requests/{request_id}/decision` | Approve or reject a pending request and trigger notification attempts |
+| `GET` | `/health` | Check API health |
+| `GET` | `/inventory` | Retrieve the latest inventory records |
+| `GET` | `/inventory/{hospital_name}` | Retrieve the latest inventory for a hospital |
+| `GET` | `/shortages` | Retrieve inventory below the calculated safety-stock level |
+| `GET` | `/forecast/{hospital_name}/{blood_type}` | Generate a seven-day forecast |
+| `GET` | `/matching-recommendations` | Retrieve shortage and supplier-matching recommendations |
+| `GET` | `/coordination/requests` | Retrieve saved transfer requests |
+| `POST` | `/coordination/requests/generate` | Generate simulated requests and email a summary when new requests are created |
+| `POST` | `/coordination/requests/{request_id}/decision` | Approve or reject a pending request and attempt notifications |
 
-A successful decision returns the updated request, including its status, decision note, decision timestamp, and a `simulation_only` indicator. Example statuses include `APPROVED_SIMULATED` and `REJECTED`.
+Example decision request body:
+
+~~~json
+{
+  "decision": "APPROVE",
+  "note": "Approved for workflow testing"
+}
+~~~
+
+Use `REJECT` to test the rejection path. The response uses `APPROVED_SIMULATED` or `REJECTED` as the resulting status. A decision is a workflow update only; no physical transfer is initiated.
 
 ## Tech stack
 
@@ -97,7 +114,7 @@ A successful decision returns the updated request, including its status, decisio
 - **Machine learning:** scikit-learn, Random Forest Regressor
 - **API:** FastAPI, Uvicorn
 - **Dashboard:** Streamlit
-- **Persistence:** SQLite
+- **Database:** Neon PostgreSQL, accessed with psycopg 3
 - **Notifications:** Gmail SMTP, Twilio WhatsApp API
 - **Configuration:** python-dotenv
 - **Deployment:** Render (API), Streamlit Community Cloud (dashboard)
@@ -107,18 +124,18 @@ A successful decision returns the updated request, including its status, decisio
 ~~~text
 bloodlink-network/
 ├── agents/
-│   ├── forecast_agent.py          # Demand features, model training, forecasts and risk logic
-│   ├── matching_agent.py          # Projected surplus, distance ranking and transfer allocation
-│   └── coordination_agent.py      # Transfer requests, decisions and SQLite persistence
+│   ├── forecast_agent.py          # Demand features, model training and forecasts
+│   ├── matching_agent.py          # Projected surplus and supplier allocation
+│   └── coordination_agent.py      # Transfer requests and PostgreSQL persistence
 ├── api/
-│   └── main.py                    # FastAPI routes and notification integration
+│   └── main.py                    # FastAPI routes and workflow notifications
 ├── dashboard/
 │   └── app.py                     # Streamlit dashboard
 ├── services/
 │   ├── email_service.py           # Gmail SMTP notification service
 │   └── whatsapp_service.py        # Twilio WhatsApp notification service
 ├── data/
-│   └── hospital_blood_data.csv    # Generated synthetic inventory dataset
+│   └── hospital_blood_data.csv    # Synthetic inventory dataset
 ├── data_sim/
 │   └── generate_data.py           # Synthetic dataset generator
 ├── docs/
@@ -129,122 +146,130 @@ bloodlink-network/
 └── README.md
 ~~~
 
-The SQLite database is created locally at `data/coordination.db` when the coordination agent initializes. It is runtime data and should not be committed to Git.
-
 ## Run locally
 
-Use Python 3.10+ and run commands from the repository root.
+Use Python 3.10 or later. Run the commands from the repository root.
 
-1. Clone the repository and enter the project folder:
+### 1. Clone the repository
 
-   ~~~bash
-   git clone https://github.com/AmishaSingh0408/bloodlink-network.git
-   cd bloodlink-network
-   ~~~
+~~~bash
+git clone https://github.com/AmishaSingh0408/bloodlink-network.git
+cd bloodlink-network
+~~~
 
-2. Check out the coordination and notifications branch if you want to run those features:
+### 2. Create and activate a virtual environment
 
-   ~~~bash
-   git checkout feature/coordination-and-alerts
-   ~~~
+Windows PowerShell:
 
-3. Create and activate a virtual environment (Windows PowerShell):
+~~~powershell
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+~~~
 
-   ~~~powershell
-   python -m venv venv
-   .\venv\Scripts\Activate.ps1
-   ~~~
+macOS/Linux:
 
-   On macOS/Linux, activate it with `source venv/bin/activate`.
+~~~bash
+python -m venv venv
+source venv/bin/activate
+~~~
 
-4. Install dependencies:
+### 3. Install dependencies
 
-   ~~~bash
-   pip install -r requirements.txt
-   ~~~
+~~~bash
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+~~~
 
-5. Generate the synthetic dataset (this overwrites `data/hospital_blood_data.csv`):
+### 4. Configure environment variables
 
-   ~~~bash
-   python data_sim/generate_data.py
-   ~~~
+Create a root-level `.env` file. The API's coordination agent requires a Neon PostgreSQL connection string in `DATABASE_URL`.
 
-6. Configure notification credentials if you want to test email and WhatsApp. Create a root-level `.env` file using the variable names below. **Never commit this file or share its secret values.**
+~~~dotenv
+DATABASE_URL=your_neon_postgresql_connection_string
 
-   ~~~dotenv
-   SMTP_EMAIL=your_sender_email
-   SMTP_APP_PASSWORD=your_email_app_password
-   ALERT_RECIPIENT=recipient_email
+# Optional: configure these only if you want to test notifications.
+SMTP_EMAIL=your_sender_email
+SMTP_APP_PASSWORD=your_email_app_password
+ALERT_RECIPIENT=recipient_email
 
-   TWILIO_ACCOUNT_SID=your_twilio_account_sid
-   TWILIO_AUTH_TOKEN=your_twilio_auth_token
-   TWILIO_WHATSAPP_NUMBER=whatsapp:+your_sandbox_number
-   TWILIO_WHATSAPP_RECIPIENT=whatsapp:+your_joined_number
-   ~~~
+TWILIO_ACCOUNT_SID=your_twilio_account_sid
+TWILIO_AUTH_TOKEN=your_twilio_auth_token
+TWILIO_WHATSAPP_NUMBER=whatsapp:+your_sandbox_number
+TWILIO_WHATSAPP_RECIPIENT=whatsapp:+your_joined_number
+~~~
 
-   For Gmail SMTP, use an app password where required by your Google account settings; do not use your normal account password. For WhatsApp development testing, configure a Twilio WhatsApp Sandbox and join the sandbox from the recipient WhatsApp account. Keep all credentials private. If notification credentials are not configured, notification delivery will not work; the API decision workflow is designed to preserve the saved decision even if a notification attempt fails.
+Get the PostgreSQL connection string from your own Neon project. Keep the `.env` file private: **never commit credentials or paste them into public issues or screenshots.**
 
-7. Start the API in one terminal:
+For Gmail SMTP, use an app password where required by your Google account settings, not your normal account password. For WhatsApp testing, configure a Twilio WhatsApp Sandbox and join it from the recipient WhatsApp account. Notification credentials are optional for running the core API, but notifications will not be delivered without valid configuration.
 
-   ~~~bash
-   uvicorn api.main:app --reload
-   ~~~
+### 5. Generate the synthetic dataset (optional)
 
-8. In a second terminal, start the dashboard:
+The repository includes a generated dataset. To regenerate it, run:
 
-   ~~~bash
-   streamlit run dashboard/app.py
-   ~~~
+~~~bash
+python data_sim/generate_data.py
+~~~
 
-   The dashboard's configured API URL currently points to the deployed Render backend. To use the local API instead, change `API_URL` in `dashboard/app.py` to `http://127.0.0.1:8000` before starting Streamlit.
+This overwrites `data/hospital_blood_data.csv`.
 
-9. Open the local dashboard at [http://localhost:8501](http://localhost:8501) and API docs at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+### 6. Start the API
+
+~~~bash
+uvicorn api.main:app --reload
+~~~
+
+The coordination agent initializes the PostgreSQL table when the API module loads, so a valid `DATABASE_URL` is required to start the API.
+
+Open the local API documentation at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+
+### 7. Start the dashboard
+
+Open a second terminal, activate the same virtual environment, and run:
+
+~~~bash
+streamlit run dashboard/app.py
+~~~
+
+Open the dashboard at [http://localhost:8501](http://localhost:8501).
+
+The dashboard's API URL is configured for the deployed Render backend by default. To use your local API, update the `API_URL` setting in `dashboard/app.py` to `http://127.0.0.1:8000` before launching Streamlit.
 
 ## Testing the coordination workflow
 
-1. Start the API from the coordination-enabled branch.
-2. Open the local Swagger UI at `http://127.0.0.1:8000/docs`.
-3. Use `GET /coordination/requests` to retrieve pending requests.
-4. Choose a request with `PENDING_APPROVAL` status.
-5. Use `POST /coordination/requests/{request_id}/decision` with a decision body such as:
+1. Start the API with a valid Neon `DATABASE_URL`.
+2. Open Swagger UI at `http://127.0.0.1:8000/docs`.
+3. Call `GET /coordination/requests` to view saved requests.
+4. To create requests, call `POST /coordination/requests/generate`. The endpoint avoids creating another set when requests already exist; it sends a summary email only when new requests are created.
+5. Choose a request with `PENDING_APPROVAL` status.
+6. Call `POST /coordination/requests/{request_id}/decision` with an `APPROVE` or `REJECT` decision and an optional note.
+7. Call `GET /coordination/requests` again to verify the saved status and decision details.
 
-   ~~~json
-   {
-     "decision": "APPROVE",
-     "note": "Approved for integration testing"
-   }
-   ~~~
-
-   Use `REJECT` to test the rejection path.
-6. Confirm the response status is `APPROVED_SIMULATED` or `REJECTED`, then check the configured email and WhatsApp recipient inboxes.
-
-A request can only be decided while it is pending. Use separate pending requests to test approval and rejection. Notification delivery depends on valid local credentials and, for WhatsApp, an active Twilio Sandbox join.
+Use separate pending requests to test approval and rejection. Decisions are persisted in Neon PostgreSQL. Email and WhatsApp delivery depends on valid credentials and, for WhatsApp, an active Twilio Sandbox join. Avoid repeatedly testing the live endpoint with real notification recipients unless you intend to send test messages.
 
 ## Model evaluation
 
-The forecasting code evaluates the Random Forest model with a chronological 80/20 date-based train/test split and reports Mean Absolute Error (MAE) in blood units. Run:
+The forecasting module uses a chronological 80/20 date-based train/test split and reports Mean Absolute Error (MAE) in blood units. Run:
 
 ~~~bash
 python -m agents.forecast_agent
 ~~~
 
-This prints the measured MAE along with training/test row counts and a sample seven-day forecast. A verified MAE value and a like-for-like baseline comparison have not yet been recorded in this README, so no performance-improvement claim is made here. Add measured values after running an evaluation on the committed dataset with the same chronological test period.
+The script prints the measured MAE and a sample forecast. Record performance values only after running the evaluation against the dataset you intend to report; this README does not claim a particular accuracy or improvement over a baseline.
 
-## Screenshots
+## Dashboard screenshot
 
-The screenshot below shows the dashboard overview. Displayed figures are generated from the project's synthetic demo dataset.
+The dashboard below displays figures generated from the synthetic demo dataset.
 
 ![BloodLink dashboard](docs/images/bloodlink-dashboard.png)
 
 ## Limitations and future work
 
-- **Synthetic data:** Inventory and demand records are generated for demonstration and do not represent actual hospital stock.
+- **Synthetic data:** Inventory and demand are generated for demonstration and do not represent actual hospital stock.
 - **Experimental forecasts:** Model outputs and supplier recommendations have not been clinically validated.
-- **Simplified logistics:** Supplier distance uses static coordinates; road travel time, transport constraints, blood-component compatibility rules, expiry, cold-chain logistics, and operational approvals are not modeled.
+- **Simplified logistics:** Matching uses static geographic coordinates and straight-line distance. It does not model road travel time, transport constraints, blood-component compatibility rules, expiry, cold-chain logistics, or hospital operating procedures.
 - **Simulated decisions:** Approving a request changes its workflow status only. It does not reserve, dispatch, or transfer blood.
-- **Local SQLite storage:** The coordination database persists across local API restarts, but a deployment needs durable persistent storage configured for the database file. An ephemeral hosting filesystem may lose database contents when an instance is replaced or restarted.
-- **Notification scope:** Email and WhatsApp notifications are integration tests for configured recipients, not connections to hospital communication systems. Twilio Sandbox is intended for development/testing.
-- **Production readiness:** Live hospital integrations, access control, audit/security review, monitoring, clinical validation, regulatory review, and production-grade reliability are outside the current prototype.
+- **Notification scope:** Email and WhatsApp messages are prototype workflow notifications, not integrations with hospital communication systems.
+- **Production readiness:** Live hospital inventory integrations, identity and role-based access control, security and audit reviews, monitoring, clinical validation, regulatory review, and production-grade reliability remain future work.
 
 ## Author
 
