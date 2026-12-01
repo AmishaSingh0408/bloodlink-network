@@ -134,6 +134,9 @@ bloodlink-network/
 ├── services/
 │   ├── email_service.py           # Gmail SMTP notification service
 │   └── whatsapp_service.py        # Twilio WhatsApp notification service
+├── tests/
+│   ├── test_api.py                # FastAPI endpoint and coordination workflow tests
+│   └── test_matching_agent.py     # Supplier matching and allocation tests
 ├── data/
 │   └── hospital_blood_data.csv    # Synthetic inventory dataset
 ├── data_sim/
@@ -233,6 +236,31 @@ streamlit run dashboard/app.py
 Open the dashboard at [http://localhost:8501](http://localhost:8501).
 
 The dashboard's API URL is configured for the deployed Render backend by default. To use your local API, update the `API_URL` setting in `dashboard/app.py` to `http://127.0.0.1:8000` before launching Streamlit.
+
+## Automated tests
+
+The project includes **29 automated tests** covering the FastAPI endpoints, coordination workflows, and supplier-matching logic.
+
+Run the full test suite from the repository root:
+
+~~~bash
+python -m pytest tests -v
+~~~
+
+To run the tests with a coverage report:
+
+~~~bash
+python -m pytest tests -v --cov --cov-report=term-missing
+~~~
+
+The current test suite contains:
+
+- **19 API tests** covering health, inventory, shortages, forecasts, matching recommendations, coordination request generation, approval/rejection decisions, and notification-failure handling.
+- **10 matching tests** covering distance calculations, unit allocation, supplier ranking, inventory limits, and empty or ineligible supplier cases.
+
+The latest recorded coverage run reported **93% coverage for `api/main.py`** and **52% overall project coverage**. Coverage can change as the code and tests evolve; the terminal report is the current source of truth.
+
+Coordination database operations, matching dependencies where appropriate, and email/WhatsApp notification calls are mocked in the API tests. The automated suite therefore does not write to the live Neon database or send real notifications. The live coordination workflow described below is a separate manual integration test.
 
 ## Testing the coordination workflow
 
