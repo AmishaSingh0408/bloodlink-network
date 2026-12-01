@@ -4,3 +4,7 @@ __pycache__/
 .env
 data/*.csv
 data/coordination.db
+# Testing artifacts
+.coverage
+.pytest_cache/
+htmlcov/
